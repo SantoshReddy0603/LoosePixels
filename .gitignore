@@ -1,0 +1,8 @@
+.godot/
+build/
+*.tmp
+__pycache__/
+.build/
+CLAUDE.md
+AGENTS.md
+.claude/
