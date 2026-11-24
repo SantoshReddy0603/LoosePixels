@@ -5,7 +5,7 @@ extends Node2D
 signal cleared(gem: bool, time: float)
 signal died
 
-enum { EMPTY, SOLID, ONEWAY, SPIKE, CRACK, PLATE, DOOR, EMITTER, EXIT }
+enum { EMPTY, SOLID, ONEWAY, SPIKE, CRACK, PLATE, DOOR, EMITTER, EXIT, FAN, CRUMBLE, GATE }
 enum { P_FREE, P_HOME, P_TO_BLOCK, P_SPARK, P_DEBRIS, P_ASH, P_TO_POINT }
 
 const T := 8
@@ -72,6 +72,17 @@ var ambient: Array = []
 var rng := RandomNumberGenerator.new()
 var boss: Boss = null
 
+# world 5 and 6 features
+var water: Array = []          # {y, x0, x1} in px: water fills every open cell at or below y
+var float_px := 64
+var fans: Array = []           # {tx, ty, dir, rect}
+var lowres: Array = []         # Rect2i in px
+var lowres_layer: CanvasLayer
+var forms := {}
+var twin: Player = null
+var twin_inp := InputSource.new()
+var mover: Player = null
+
 
 func _ready() -> void:
 	position = Vector2(0, 2)
@@ -87,6 +98,11 @@ func _ready() -> void:
 	fx_node = Node2D.new()
 	add_child(fx_node)
 	fx_node.draw.connect(_draw_fx)
+
+	lowres_layer = CanvasLayer.new()
+	lowres_layer.layer = 4
+	add_child(lowres_layer)
+	twin_inp.set_script_text("")
 
 	var smudge_layer := CanvasLayer.new()
 	smudge_layer.layer = 5
@@ -105,13 +121,15 @@ func _ready() -> void:
 	hud_node = Node2D.new()
 	hud_layer.add_child(hud_node)
 	hud_node.draw.connect(_draw_hud)
+	# capture option for close-up footage: no HUD, signs or banners
+	hud_layer.visible = not OS.get_cmdline_user_args().has("--nohud")
 
 
 func load_level(index: int, text: String) -> void:
 	level_index = index
 	data = LevelData.parse(text)
 	world = int(data.meta.get("world", "0"))
-	var bw := clampi(world, 0, 4)
+	var bw := clampi(world, 0, 6)
 	bg_tex = load("res://art/bg_%d_sky.png" % bw)
 	bg_mid = load("res://art/bg_%d_mid.png" % bw)
 	bg_near = load("res://art/bg_%d_near.png" % bw)
@@ -125,16 +143,34 @@ func load_level(index: int, text: String) -> void:
 
 
 func reset_room() -> void:
+	rng.seed = hash(room_name) + level_index * 131
 	start_px = int(data.meta.get("pixels", "64"))
 	crack_threshold = int(data.meta.get("crack", "100"))
 	for i in 3:
 		plate_weight[i] = int(data.meta.get("weight " + "abc"[i], "1"))
 	laser_link = "abc".find(data.meta.get("laser_off", "-"))
+	float_px = int(data.meta.get("float", "64"))
+	forms.clear()
+	for f in str(data.meta.get("forms", "")).split(" ", false):
+		forms[f] = true
+	water.clear()
+	var wv := str(data.meta.get("water", "")).split(" ", false)
+	for k in range(0, wv.size() - 2, 3):
+		water.append({"y": int(wv[k]) * T, "x0": int(wv[k + 1]) * T, "x1": (int(wv[k + 2]) + 1) * T})
+	lowres.clear()
+	var lv := str(data.meta.get("lowres", "")).split(" ", false)
+	for k in range(0, lv.size() - 3, 4):
+		lowres.append(Rect2i(int(lv[k]) * T, int(lv[k + 1]) * T, (int(lv[k + 2]) - int(lv[k]) + 1) * T, (int(lv[k + 3]) - int(lv[k + 1]) + 1) * T))
+	_make_lowres_rects()
+	if twin != null:
+		twin.queue_free()
+		twin = null
 	tiles.resize(W * H)
 	targ.resize(W * H)
 	tiles.fill(EMPTY)
 	targ.fill(0)
 	pickups.clear()
+	fans.clear()
 	blocks.clear()
 	enemies.clear()
 	lasers.clear()
@@ -185,6 +221,17 @@ func reset_room() -> void:
 				"w": enemies.append(_new_enemy("wisp", tx, ty))
 				"q": enemies.append(_new_enemy("wispv", tx, ty))
 				"m": enemies.append(_new_enemy("muncher", tx, ty))
+				"M": enemies.append(_new_enemy("moth", tx, ty))
+				"^", "{", "}":
+					tiles[i] = FAN
+					var fd: Vector2i = {"^": Vector2i(0, -1), "{": Vector2i(-1, 0), "}": Vector2i(1, 0)}[ch]
+					fans.append({"tx": tx, "ty": ty, "dir": fd, "rect": Rect2i()})
+				"&": tiles[i] = CRUMBLE
+				"1", "2", "3":
+					pickups.append({"pos": cpos, "amount": 0, "kind": "paint", "paint": int(ch) - 1, "taken": false, "ph": rng.randf() * TAU})
+				"4", "5", "6":
+					tiles[i] = GATE
+					targ[i] = int(ch) - 4
 	signs = data.signs
 	_build_groups()
 	_bake_tiles()
@@ -215,9 +262,13 @@ func _new_enemy(kind: String, tx: int, ty: int) -> Dictionary:
 			e.merge({"w": 7, "h": 7, "speed": 30.0, "value": 0, "dmg": 10})
 		"muncher":
 			e.merge({"w": 9, "h": 7, "speed": 22.0, "value": 20, "dmg": 3})
+		"moth":
+			e.merge({"w": 7, "h": 5, "speed": 85.0, "value": 6, "dmg": 0, "mode": "hover", "carry": 0, "cd": 0.0, "dt": 0.0})
 	e["x"] = tx * T + T / 2 - int(e.w) / 2
 	e["y"] = (ty + 1) * T - int(e.h)
 	e["dir"] = -1
+	e["hx"] = float(e.x)
+	e["hy"] = float(e.y)
 	if kind == "wispv":
 		e.vel = Vector2(0, e.speed)
 	return e
@@ -253,7 +304,7 @@ func _solid_for_mask(tx: int, ty: int) -> bool:
 
 func _bake_tiles() -> void:
 	var img := Image.create(W * T, H * T, false, Image.FORMAT_RGBA8)
-	var row := clampi(world, 0, 4)
+	var row := clampi(world, 0, 6)
 	for ty in H:
 		for tx in W:
 			var t := tiles[ty * W + tx]
@@ -283,12 +334,230 @@ func _bake_tiles() -> void:
 					img.blend_rect(props_img, Rect2i((7 + (tx + ty) % 3) * T, 0, T, T), dst)
 				EMITTER:
 					img.blend_rect(props_img, Rect2i((10 + targ[ty * W + tx]) * T, 0, T, T), dst)
+				CRUMBLE:
+					_bake_crumble(img, tx, ty)
+				FAN:
+					_bake_fan(img, tx, ty)
 	_bake_decor(img, row)
+	_build_fans()
 	tiles_img_baked = img
 	tile_tex = ImageTexture.create_from_image(img)
 
 
 var tiles_img_baked: Image
+
+
+func _bake_crumble(img: Image, tx: int, ty: int) -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = tx * 97 + ty * 13
+	for y in T:
+		for x in T:
+			var brick := (x + (4 if (y / 3) % 2 else 0)) % 8 == 0 or y % 3 == 2
+			var c := Game.c(0) if brick else Game.c([8, 15, 15, 9][r.randi() % 4])
+			if not brick and r.randf() < 0.12:
+				c = Game.c(0)
+			img.set_pixel(tx * T + x, ty * T + y, c)
+
+
+func _bake_fan(img: Image, tx: int, ty: int) -> void:
+	for y in T:
+		for x in T:
+			var edge := x == 0 or y == 0 or x == T - 1 or y == T - 1
+			var c := Game.c(4) if edge else (Game.c(1) if (x + y) % 2 else Game.c(2))
+			if x == 0 or y == T - 1:
+				c = Game.c(3) if edge else c
+			img.set_pixel(tx * T + x, ty * T + y, c)
+
+
+## Air streams run from each fan until something solid stops them.
+func _build_fans() -> void:
+	for f in fans:
+		var d: Vector2i = f.dir
+		var n := 0
+		var cx: int = f.tx + d.x
+		var cy: int = f.ty + d.y
+		while n < 14 and cx >= 0 and cx < W and cy >= 0 and cy < H:
+			var t := tiles[cy * W + cx]
+			if t in [SOLID, CRACK, PLATE, EMITTER, FAN, CRUMBLE, DOOR]:
+				break
+			n += 1
+			cx += d.x
+			cy += d.y
+		var r := Rect2i(f.tx * T, f.ty * T, T, T)
+		if d.y < 0:
+			r = Rect2i(f.tx * T, (f.ty - n) * T, T, n * T)
+		elif d.x > 0:
+			r = Rect2i((f.tx + 1) * T, f.ty * T, n * T, T)
+		else:
+			r = Rect2i((f.tx - n) * T, f.ty * T, n * T, T)
+		f.rect = r
+
+
+func has_form(f: String) -> bool:
+	return forms.has(f)
+
+
+func water_top(x: float) -> float:
+	for w in water:
+		if x >= w.x0 and x < w.x1:
+			return float(w.y)
+	return 99999.0
+
+
+func water_at(p: Vector2) -> bool:
+	for w in water:
+		if p.x >= w.x0 and p.x < w.x1 and p.y >= w.y:
+			return true
+	return false
+
+
+func lowres_at(p: Vector2) -> bool:
+	for r in lowres:
+		if r.has_point(Vector2i(p)):
+			return true
+	return false
+
+
+func wind_at(r: Rect2i) -> Vector2:
+	var v := Vector2.ZERO
+	for f in fans:
+		if r.intersects(f.rect):
+			v += Vector2(f.dir)
+	return v.clamp(Vector2(-1, -1), Vector2(1, 1))
+
+
+func splash(at: Vector2, speed: float) -> void:
+	var n := clampi(int(speed / 12.0), 3, 14)
+	for k in n:
+		_px(at + Vector2(rng.randf_range(-4, 4), 0), Vector2(rng.randf_range(-50, 50), rng.randf_range(-110, -30)), Game.c([11, 5, 6][k % 3]), P_SPARK, rng.randf_range(0.3, 0.6))
+	if speed > 40.0:
+		Sfx.play("land", 0.6)
+
+
+## Breaks every crumbling tile touching r and the crumble tiles joined to them.
+func smash(r: Rect2i) -> bool:
+	var todo: Array = []
+	for ty in range(maxi(r.position.y / T, 0), mini((r.end.y - 1) / T, H - 1) + 1):
+		for tx in range(maxi(r.position.x / T, 0), mini((r.end.x - 1) / T, W - 1) + 1):
+			if tiles[ty * W + tx] == CRUMBLE:
+				todo.append(Vector2i(tx, ty))
+	if todo.is_empty():
+		return false
+	while not todo.is_empty():
+		var c: Vector2i = todo.pop_back()
+		if tile(c.x, c.y) != CRUMBLE:
+			continue
+		tiles[c.y * W + c.x] = EMPTY
+		for k in 8:
+			_px(Vector2(c.x * T + rng.randf_range(0, 8), c.y * T + rng.randf_range(0, 8)), Vector2(rng.randf_range(-90, 90), rng.randf_range(-100, -10)), Game.c([15, 8, 9, 0][k % 4]), P_DEBRIS, rng.randf_range(0.5, 1.0))
+		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			if tile(c.x + d.x, c.y + d.y) == CRUMBLE:
+				todo.append(c + d)
+	_bake_tiles()
+	Sfx.play("crack")
+	shake(4.0)
+	hitstop(0.04)
+	return true
+
+
+func _make_lowres_rects() -> void:
+	for c in lowres_layer.get_children():
+		c.queue_free()
+	var sh: Shader = load("res://shaders/lowres.gdshader")
+	for r in lowres:
+		var cr := ColorRect.new()
+		cr.position = Vector2(r.position) + Vector2(0, 2)
+		cr.size = Vector2(r.size)
+		cr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var m := ShaderMaterial.new()
+		m.shader = sh
+		cr.material = m
+		lowres_layer.add_child(cr)
+
+
+# ---------------------------------------------------------------- split
+
+func bodies() -> Array:
+	return [player] if twin == null else [player, twin]
+
+
+## One button: split in two, swap between halves, or merge when they touch.
+func split_pressed() -> void:
+	if twin != null:
+		if player.rect().grow(1).intersects(twin.rect()):
+			_merge_twin()
+		else:
+			_swap_twin()
+		return
+	if player.count < 16:
+		Sfx.play("deny")
+		popup("NEED 16", player.center() + Vector2(0, -player.bh - 4), 7)
+		return
+	var n := player.count / 2
+	var d := Player.dims(n)
+	var nd := Player.dims(player.count - n)
+	var foot := player.by + player.bh
+	var spots: Array = []
+	var f := player.facing
+	var mid := player.bx + player.bw / 2
+	spots.append([Rect2i(mid - nd.x if f > 0 else mid, foot - nd.y, nd.x, nd.y), Rect2i(mid if f > 0 else mid - d.x, foot - d.y, d.x, d.y)])
+	spots.append([Rect2i(player.bx, foot - nd.y, nd.x, nd.y), Rect2i(player.bx + nd.x + 1 if f > 0 else player.bx - d.x - 1, foot - d.y, d.x, d.y)])
+	spots.append([Rect2i(mid - nd.x / 2, foot - nd.y, nd.x, nd.y), Rect2i(mid - d.x / 2, foot - nd.y - d.y, d.x, d.y)])
+	for sp in spots:
+		var a: Rect2i = sp[0]
+		var b: Rect2i = sp[1]
+		mover = null
+		if rect_solid(a) or rect_solid(b) or a.intersects(b):
+			continue
+		var pts := player.shed(n)
+		player.bx = a.position.x
+		player.by = a.position.y
+		player.bw = a.size.x
+		player.bh = a.size.y
+		twin = Player.new()
+		add_child(twin)
+		move_child(twin, player.get_index() + 1)
+		twin.setup(self, Vector2i(0, 0), n, twin_inp)
+		twin.state = Player.NORMAL
+		twin.bx = b.position.x
+		twin.by = b.position.y
+		twin.bw = b.size.x
+		twin.bh = b.size.y
+		twin.facing = f
+		twin.paint = player.paint
+		twin.asleep = true
+		for k in n:
+			twin.ppos[k] = pts[k]
+		twin.vel = Vector2(f * 60.0, -60.0)
+		Sfx.play("drop", 1.3)
+		popup("SPLIT", player.center() + Vector2(0, -12), 11)
+		return
+	Sfx.play("deny")
+
+
+func _swap_twin() -> void:
+	var a := player
+	player = twin
+	twin = a
+	player.inp = inp
+	twin.inp = twin_inp
+	inp.player = player
+	player.asleep = false
+	twin.asleep = true
+	twin.vel.x = 0.0
+	Sfx.play("stretch", 1.5)
+	popup("SWAP", player.center() + Vector2(0, -player.bh - 4), 5)
+
+
+func _merge_twin() -> void:
+	var pts := twin.ppos
+	for i in pts.size():
+		var q := _px(pts[i], Vector2(rng.randf_range(-30, 30), rng.randf_range(-40, 0)), Game.c(11), P_HOME, 3.0)
+		q["delay"] = i * 0.004
+	twin.queue_free()
+	twin = null
+	Sfx.play("recall", 1.2)
+	popup("WHOLE", player.center() + Vector2(0, -12), 10)
 
 
 ## Drifting background motes, a different weather for each world.
@@ -297,13 +566,15 @@ const AMBIENT := [
 	{"v": Vector2(-40, 0), "c": [14, 13, 2], "l": 6, "n": 14},
 	{"v": Vector2(4, -14), "c": [15, 8, 9], "l": 1, "n": 24},
 	{"v": Vector2(0, 4), "c": [2, 3, 12], "l": 1, "n": 22},
+	{"v": Vector2(2, -16), "c": [11, 5, 12], "l": 1, "n": 24},
+	{"v": Vector2(12, 0), "c": [9, 3, 4], "l": 2, "n": 18},
 	{"v": Vector2(-18, -3), "c": [14, 13, 7], "l": 3, "n": 28},
 ]
 
 
 func _make_ambient() -> void:
 	ambient.clear()
-	var cfg: Dictionary = AMBIENT[clampi(world, 0, 4)]
+	var cfg: Dictionary = AMBIENT[clampi(world, 0, AMBIENT.size() - 1)]
 	for k in int(cfg.n):
 		var spd := rng.randf_range(0.5, 1.5)
 		ambient.append({"p": Vector2(rng.randf_range(0, 320), rng.randf_range(0, 176)), "v": cfg.v * spd,
@@ -369,8 +640,11 @@ func rect_solid(r: Rect2i, ow_bottom := -1, skip_block = null, player_solid := f
 		for tx in range(tx0, tx1 + 1):
 			var i := ty * W + tx
 			match tiles[i]:
-				SOLID, CRACK, PLATE, EMITTER:
+				SOLID, CRACK, PLATE, EMITTER, FAN, CRUMBLE:
 					return true
+				GATE:
+					if mover == null or mover.paint != targ[i]:
+						return true
 				DOOR:
 					if not door_open[targ[i]] or door_anim[targ[i]] < 0.6:
 						return true
@@ -382,6 +656,10 @@ func rect_solid(r: Rect2i, ow_bottom := -1, skip_block = null, player_solid := f
 			return true
 	if player_solid and player.is_body_solid() and r.intersects(player.rect()):
 		return true
+	if twin != null:
+		for body in [player, twin]:
+			if body != mover and (mover != null or player_solid) and body.is_body_solid() and r.intersects(body.rect()):
+				return true
 	return false
 
 
@@ -489,8 +767,9 @@ func load_on(top_y: int, x0: int, x1: int, depth := 0) -> int:
 	if depth > 8:
 		return 0
 	var total := 0
-	if player.is_body_solid() and player.bottom() == top_y and player.bx < x1 and player.bx + player.bw > x0:
-		total += player.count + load_on(player.by, player.bx, player.bx + player.bw, depth + 1)
+	for body in bodies():
+		if body.is_body_solid() and body.bottom() == top_y and body.bx < x1 and body.bx + body.bw > x0:
+			total += body.weight() + load_on(body.by, body.bx, body.bx + body.bw, depth + 1)
 	for b in blocks:
 		if not b.dead and b.y + T == top_y and b.x < x1 and b.x + T > x0:
 			total += BLOCK_PX + load_on(b.y, b.x, b.x + T, depth + 1)
@@ -624,17 +903,26 @@ func _update_enemies(dt: float) -> void:
 			"wispv":
 				if _enemy_move(e, 1, e.vel.y * dt):
 					e.vel.y = -e.vel.y
+			"moth":
+				_update_moth(e, dt)
 		if e.y > H * T + 8:
 			e.alive = false
 			continue
 		var er := _erect(e)
 		if laser_hits(er):
-			_kill_enemy(e, false)
+			if e.kind == "moth" and int(e.carry) > 0:
+				e.value = int(e.carry)
+				_kill_enemy(e, true)
+			else:
+				_kill_enemy(e, false)
 			continue
 		if player.state != Player.NORMAL:
 			continue
 		var pr := player.rect()
 		if not pr.intersects(er.grow(1)):
+			continue
+		if e.kind == "moth":
+			_moth_touch(e, pr, er)
 			continue
 		var stompable: bool = e.kind in ["smudge", "big", "muncher"]
 		if stompable and player.vel.y > 0.0 and pr.end.y <= er.position.y + 4:
@@ -653,6 +941,71 @@ func _update_enemies(dt: float) -> void:
 		else:
 			player.hurt(int(e.dmg), Vector2(er.get_center()))
 	enemies = enemies.filter(func(e): return e.alive)
+
+
+## Moths drift around their perch, dive at a body below them, and steal pixels.
+func _update_moth(e: Dictionary, dt: float) -> void:
+	var pc := player.center()
+	var mc := Vector2(e.x + e.w * 0.5, e.y + e.h * 0.5)
+	e.cd = maxf(0.0, e.cd - dt)
+	var goal := Vector2(e.hx + sin(e.t * 1.1) * 18.0, e.hy + sin(e.t * 2.3) * 4.0)
+	match e.mode:
+		"hover":
+			var to := goal - Vector2(e.x, e.y)
+			var step := minf(to.length(), 40.0 * dt)
+			if to.length() > 0.01:
+				e.x += to.normalized().x * step
+				e.y += to.normalized().y * step
+			if int(e.carry) == 0 and e.cd <= 0.0 and player.state == Player.NORMAL and absf(pc.x - mc.x) < 60.0 and pc.y > mc.y + 6.0 and pc.y - mc.y < 90.0:
+				e.mode = "dive"
+				e.dt = 0.0
+				e.vel = (pc - mc).normalized() * 40.0
+				Sfx.play("stretch", 2.0)
+		"dive":
+			e.dt += dt
+			e.vel = e.vel.move_toward((pc - mc).normalized() * float(e.speed), 220.0 * dt)
+			e.x += e.vel.x * dt
+			e.y += e.vel.y * dt
+			if e.dt > 1.3 or rect_solid(_erect(e)):
+				e.mode = "home"
+				e.cd = 1.0
+		"home":
+			var to := Vector2(e.hx, e.hy) - Vector2(e.x, e.y)
+			var spd := 32.0 if int(e.carry) > 0 else 55.0
+			if to.length() < 2.0:
+				e.mode = "hover"
+			else:
+				e.x += to.normalized().x * spd * dt
+				e.y += to.normalized().y * spd * dt
+	e.dir = 1 if e.vel.x >= 0.0 else -1
+
+
+func _moth_touch(e: Dictionary, pr: Rect2i, er: Rect2i) -> void:
+	if player.vel.y > 0.0 and pr.end.y <= er.position.y + 4:
+		# a moth makes a springy step: full bounce whatever you weigh
+		player.vel.y = -sqrt(2.0 * Player.GRAV * 46.0)
+		player.sq = Vector2(0.75, 1.3)
+		player.water_jump = 0.3
+		player.spring = 0.5
+		e.value = 6 + int(e.carry)
+		_kill_enemy(e, true)
+		Sfx.play("bounce", 1.2)
+		return
+	if int(e.carry) > 0 or player.invuln > 0.0:
+		return
+	var k := mini(8, player.count - Player.MIN_PX)
+	if k <= 0:
+		return
+	var lost := player.shed(k)
+	for i in lost.size():
+		_px(lost[i], Vector2(rng.randf_range(-40, 40), rng.randf_range(-60, -20)), Game.c(11), P_SPARK, 0.4)
+	e.carry = k
+	e.mode = "home"
+	e.cd = 2.0
+	player.invuln = 1.0
+	player.vel = Vector2(signf(player.center().x - er.get_center().x) * 90.0, -90.0)
+	popup("-%d" % k, player.center() + Vector2(0, -player.bh - 4), 7)
+	Sfx.play("hurt", 1.3)
 
 
 func _kill_enemy(e: Dictionary, give: bool) -> void:
@@ -854,7 +1207,12 @@ func _physics_process(dt: float) -> void:
 		time += dt
 		if inp.pressed("restart") and player.state != Player.DEAD:
 			player.die()
+	mover = player
 	player.update(dt)
+	if twin != null:
+		mover = twin
+		twin.update(dt)
+	mover = null
 	_update_switches(dt)
 	_update_blocks(dt)
 	_update_lasers()
@@ -905,6 +1263,12 @@ func _post_frame(dt: float) -> void:
 
 
 func _check_hazards() -> void:
+	if twin != null and twin.state == Player.NORMAL:
+		var tr := twin.rect()
+		if _spiked(tr) or laser_hits(tr) or twin.by > H * T:
+			twin.die()
+			player.die()
+			return
 	if player.state != Player.NORMAL:
 		return
 	var pr := player.rect()
@@ -939,6 +1303,17 @@ func _check_hazards() -> void:
 				_px(Vector2(ex.get_center()), Vector2(cos(a), sin(a)) * 90.0, Game.c([6, 9, 11][k % 3]), P_SPARK, 0.6)
 
 
+func _spiked(pr: Rect2i) -> bool:
+	for ty in range(maxi(pr.position.y / T, 0), mini((pr.end.y - 1) / T, H - 1) + 1):
+		for tx in range(pr.position.x / T, (pr.end.x - 1) / T + 1):
+			if tile(tx, ty) == SPIKE:
+				var hb := [Rect2i(1, 3, 6, 5), Rect2i(0, 1, 5, 6), Rect2i(1, 0, 6, 5), Rect2i(3, 1, 5, 6)][targ[ty * W + tx]] as Rect2i
+				hb.position += Vector2i(tx * T, ty * T)
+				if pr.intersects(hb):
+					return true
+	return false
+
+
 func _update_pickups(dt: float) -> void:
 	var pr := player.rect().grow(2)
 	for pk in pickups:
@@ -950,11 +1325,18 @@ func _update_pickups(dt: float) -> void:
 		var r := Rect2i(Vector2i(pk.pos) - Vector2i(3, 3), Vector2i(7, 7))
 		if not pr.intersects(r):
 			continue
+		if pk.kind == "paint":
+			if player.paint != int(pk.paint):
+				player.paint = int(pk.paint)
+				Sfx.play("pickup", 0.7)
+				for k in 14:
+					spark(pk.pos, Player.PAINT[pk.paint][k % 3], Vector2(rng.randf_range(-50, 50), rng.randf_range(-90, -20)))
+			continue
 		pk.taken = true
 		if pk.kind == "gem":
 			gem_taken = true
 			Sfx.play("gem")
-			popup("MEMORY!", pk.pos + Vector2(0, -10), 9)
+			popup("GEM!", pk.pos + Vector2(0, -10), 9)
 			hitstop(0.08)
 			for k in 24:
 				var a := k / 24.0 * TAU
@@ -979,6 +1361,8 @@ func _draw() -> void:
 	for a in ambient:
 		draw_rect(Rect2(a.p.floor(), Vector2(a.l, 1)), Game.c(a.c))
 	draw_texture(tile_tex, Vector2.ZERO)
+	_draw_air()
+	_draw_gates()
 	_draw_switches()
 	_draw_lasers()
 	_draw_exits()
@@ -1188,6 +1572,20 @@ func _draw_enemies() -> void:
 				if e.kind == "muncher":
 					var open := int(e.t * 8.0) % 2
 					draw_rect(Rect2(x + 2, y + h - 3, w - 4, 1 + open), Game.c(0))
+			"moth":
+				var cx: int = x + w / 2
+				var cy: int = y + h / 2
+				var flap := int(e.t * (14.0 if e.mode == "dive" else 9.0)) % 2
+				draw_rect(Rect2(cx - 1, cy - 1, 3, 3), Game.c(8))
+				draw_rect(Rect2(cx, cy - 1, 1, 1), Game.c(9))
+				for sd in [-1, 1]:
+					var wy := cy - 2 if flap else cy
+					draw_rect(Rect2(cx + sd * 2 - (1 if sd < 0 else 0), wy, 2, 2), Game.c(5))
+					draw_rect(Rect2(cx + sd * 3 - (0 if sd > 0 else 0), wy + (1 if flap else -1), 1, 2), Game.c(6))
+				draw_rect(Rect2(cx + (1 if e.dir > 0 else -1), cy - 2, 1, 1), Game.c(7))
+				for k in mini(int(e.carry), 8):
+					var a: float = e.t * 5.0 + k * TAU / 8.0
+					draw_rect(Rect2(cx + roundf(cos(a) * 5.0), cy + roundf(sin(a) * 3.0), 1, 1), Game.c(11 if k % 2 else 10))
 			"wisp", "wispv":
 				var cx: int = x + w / 2
 				var cy: int = y + h / 2
@@ -1199,7 +1597,107 @@ func _draw_enemies() -> void:
 				draw_rect(Rect2(cx, cy, 1, 1), Game.c(9))
 
 
+func _draw_air() -> void:
+	for f in fans:
+		var r: Rect2i = f.rect
+		var d := Vector2(f.dir)
+		var fx: int = f.tx * T
+		var fy: int = f.ty * T
+		var spin := int(anim * 24.0) % 4
+		var c := Vector2(fx + 3.5, fy + 3.5)
+		for k in 4:
+			var a := (k + spin * 0.25) * PI / 2.0
+			draw_rect(Rect2((c + Vector2(cos(a), sin(a)) * 2.0).floor(), Vector2.ONE), Game.c(5))
+		draw_rect(Rect2(c.floor(), Vector2.ONE), Game.c(6))
+		var length := float(maxi(r.size.x, r.size.y))
+		if length <= 0.0:
+			continue
+		for k in 10:
+			var along := fmod(anim * 70.0 + k * 37.0, length)
+			var across := float((k * 5) % 7) + 0.5
+			var p := Vector2.ZERO
+			if d.y < 0:
+				p = Vector2(r.position.x + across, r.end.y - along)
+			elif d.x > 0:
+				p = Vector2(r.position.x + along, r.position.y + across)
+			else:
+				p = Vector2(r.end.x - along, r.position.y + across)
+			var fade := 1.0 - along / length
+			var streak := Vector2(1, 3) if d.y != 0 else Vector2(3, 1)
+			draw_rect(Rect2(p.floor(), streak), Color(Game.c(5), 0.25 + 0.45 * fade))
+
+
+func _draw_gates() -> void:
+	for ty in H:
+		for tx in W:
+			var i := ty * W + tx
+			if tiles[i] != GATE:
+				continue
+			var pc: Array = Player.PAINT[targ[i]]
+			var open := player.paint == targ[i]
+			for x: int in [1, 3, 5]:
+				for y in T:
+					var on: bool = (y + tx + int(anim * 10.0) + x) % 4 != 0
+					if not on:
+						continue
+					var col := Game.c(pc[0]) if (y + x) % 3 else Game.c(pc[2])
+					draw_rect(Rect2(tx * T + x, ty * T + y, 1, 1), Color(col, 0.35 if open else 0.9))
+	for pk in pickups:
+		if pk.kind != "paint":
+			continue
+		var pc: Array = Player.PAINT[pk.paint]
+		var b: Vector2 = pk.pos.floor() + Vector2(-3, 2)
+		draw_rect(Rect2(b, Vector2(7, 2)), Game.c(pc[0]))
+		draw_rect(Rect2(b + Vector2(1, -1), Vector2(5, 1)), Game.c(pc[2]))
+		draw_rect(Rect2(b + Vector2(0, 2), Vector2(7, 1)), Game.c(pc[1]))
+		for k in 3:
+			var hgt := fmod(anim * 9.0 + k * 3.0 + pk.ph, 9.0)
+			draw_rect(Rect2(b + Vector2(1 + k * 2, -2 - hgt), Vector2.ONE), Color(Game.c(pc[k % 2 * 2]), 1.0 - hgt / 9.0))
+
+
+func _draw_water() -> void:
+	for w in water:
+		var y0: int = w.y
+		for ty in range(y0 / T, H):
+			for tx in range(int(w.x0) / T, int(w.x1) / T):
+				var t := tile(tx, ty)
+				if t in [SOLID, PLATE, CRACK, EMITTER, FAN, CRUMBLE]:
+					continue
+				fx_node.draw_rect(Rect2(tx * T, ty * T, T, T), Color(Game.c(12), 0.3))
+		for x in range(int(w.x0), int(w.x1)):
+			if tile(x / T, y0 / T) in [SOLID, PLATE, CRACK, EMITTER, FAN, CRUMBLE]:
+				continue
+			var wy := y0 + roundf(sin(x * 0.35 + anim * 3.0) * 0.8)
+			fx_node.draw_rect(Rect2(x, wy, 1, 1), Color(Game.c(11), 0.85))
+			if (x * 7 + int(anim * 6.0)) % 23 == 0:
+				fx_node.draw_rect(Rect2(x, wy - 1, 1, 1), Game.c(6))
+		var depth := float(H * T - y0)
+		for k in 12:
+			var bx: float = w.x0 + fmod(k * 53.0, float(w.x1 - w.x0))
+			var by: float = H * T - fmod(anim * (14.0 + k % 3 * 6.0) + k * 41.0, depth)
+			if tile(int(bx) / T, int(by) / T) == EMPTY and by > y0 + 2:
+				fx_node.draw_rect(Rect2(Vector2(bx + roundf(sin(anim * 2.0 + k) * 1.0), by).floor(), Vector2.ONE), Color(Game.c(5), 0.7))
+
+
+func _draw_lowres_frames() -> void:
+	for r in lowres:
+		var c := Color(Game.c(9), 0.55)
+		for x in range(r.position.x, r.end.x, 2):
+			if (x / 2 + int(anim * 8.0)) % 3 == 0:
+				continue
+			fx_node.draw_rect(Rect2(x, r.position.y, 2, 1), c)
+			fx_node.draw_rect(Rect2(x, r.end.y - 1, 2, 1), c)
+		for y in range(r.position.y, r.end.y, 2):
+			if (y / 2 + int(anim * 8.0)) % 3 == 0:
+				continue
+			fx_node.draw_rect(Rect2(r.position.x, y, 1, 2), c)
+			fx_node.draw_rect(Rect2(r.end.x - 1, y, 1, 2), c)
+		PixelFont.draw_small(fx_node, "X4", Vector2(r.position.x + 2, r.position.y + 2), Game.c(9))
+
+
 func _draw_fx() -> void:
+	_draw_water()
+	_draw_lowres_frames()
 	for p in particles:
 		if p.delay > 0.0 and p.mode != P_TO_BLOCK and p.mode != P_HOME:
 			continue
@@ -1217,7 +1715,8 @@ func _draw_fx() -> void:
 
 
 func _draw_hud() -> void:
-	_draw_signs(hud_node, global_position.round())
+	if state != "clear":
+		_draw_signs(hud_node, global_position.round())
 	var n := player.count if player.state != Player.DEAD else 0
 	hud_node.draw_rect(Rect2(0, 0, 320, 11), Color(Game.c(0), 0.0))
 	PixelFont.draw_text(hud_node, "@", Vector2(3, 2), Game.c(11), 1, Game.c(0))
@@ -1233,6 +1732,16 @@ func _draw_hud() -> void:
 	PixelFont.draw_small(hud_node, str(player.jump_tiles()), Vector2(x + 7, 4), Game.c(5), Game.c(0))
 	PixelFont.draw_text(hud_node, "}", Vector2(x + 13, 2), Game.c(5), 1, Game.c(0))
 	PixelFont.draw_small(hud_node, str(player.reach_px() / T), Vector2(x + 20, 4), Game.c(5), Game.c(0))
+	var hx := x + 28
+	if twin != null:
+		PixelFont.draw_text(hud_node, "+%d" % twin.count, Vector2(hx, 2), Game.c(3), 1, Game.c(0))
+		hx += PixelFont.text_width("+%d" % twin.count) + 4
+	if not water.is_empty():
+		var fl := player.count < float_px
+		PixelFont.draw_text(hud_node, "~%d" % float_px, Vector2(hx, 2), Game.c(11) if fl else Game.c(3), 1, Game.c(0))
+		hx += PixelFont.text_width("~%d" % float_px) + 4
+	if player.in_lowres:
+		PixelFont.draw_text(hud_node, "X4", Vector2(hx, 2), Game.c(9), 1, Game.c(0))
 	var label := "%d-%d" % [world + 1, int(Game.levels[level_index].n) + 1] if level_index < Game.levels.size() else "?"
 	PixelFont.draw_text(hud_node, label, Vector2(317 - PixelFont.text_width(label), 2), Game.c(5), 1, Game.c(0))
 	if has_gem:
@@ -1242,11 +1751,18 @@ func _draw_hud() -> void:
 		hud_node.draw_rect(Rect2(gx - 1, 4, 5, 3), gc)
 	if name_t < 3.0 and not (name_t > 2.4 and int(name_t * 20.0) % 2 == 0):
 		PixelFont.draw_centered(hud_node, room_name, 160, 14, Game.c(9), 1, Game.c(0))
+	elif world == 0 and level_index < Game.levels.size() and int(Game.levels[level_index].n) < 2 and name_t < 12.0:
+		# first rooms: say what the HUD numbers mean
+		if not (name_t > 11.4 and int(name_t * 20.0) % 2 == 0):
+			PixelFont.draw_text(hud_node, "@ PIXELS  ^ JUMP  } STRETCH", Vector2(3, 13), Game.c(5), 1, Game.c(0))
 	if boss:
 		boss.draw_hud(hud_node)
 	if state == "clear":
 		var t := clampf(state_t / 0.3, 0.0, 1.0)
-		PixelFont.draw_centered(hud_node, "RESTORED", 160, 80, Game.c(6), 2 if t >= 1.0 else 1, Game.c(0))
+		var big := t >= 1.0
+		var bw := PixelFont.text_width("RESTORED") * (2 if big else 1) + 16
+		Ui.box(hud_node, Rect2(160 - bw / 2, 74 if big else 77, bw, 26 if big else 14), Game.c(0), Game.c(2))
+		PixelFont.draw_centered(hud_node, "RESTORED", 160, 80, Game.c(6), 2 if big else 1, Game.c(0))
 
 
 func _update_smudge() -> void:

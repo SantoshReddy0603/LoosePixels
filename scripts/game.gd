@@ -8,7 +8,7 @@ const PAL := [
 	Color("1f8fd9"), Color("9b4dff"), Color("4a2470"), Color("7a3a2a"),
 ]
 
-const WORLD_NAMES := ["SHARD FIELDS", "THE LONG LINES", "BRICKWORKS", "PRISM LAB", "THE SMOOTH"]
+const WORLD_NAMES := ["SHARD FIELDS", "THE LONG LINES", "BRICKWORKS", "PRISM LAB", "THE DEEP", "LOW RES", "THE BLUR"]
 const SAVE_PATH := "user://save.json"
 
 var levels: Array = []          # [{file, world, index_in_world}]
@@ -117,6 +117,7 @@ func _setup_input() -> void:
 		"stretch": [_key(KEY_X), _key(KEY_J), _joy_btn(JOY_BUTTON_B)],
 		"drop": [_key(KEY_C), _key(KEY_L), _joy_btn(JOY_BUTTON_X)],
 		"recall": [_key(KEY_V), _key(KEY_I), _joy_btn(JOY_BUTTON_Y)],
+		"split": [_key(KEY_Q), _key(KEY_SHIFT), _key(KEY_U), _joy_btn(JOY_BUTTON_RIGHT_SHOULDER), _joy_btn(JOY_BUTTON_LEFT_SHOULDER)],
 		"restart": [_key(KEY_R), _joy_btn(JOY_BUTTON_BACK)],
 		"pause": [_key(KEY_ESCAPE), _key(KEY_P), _joy_btn(JOY_BUTTON_START)],
 		"accept": [_key(KEY_ENTER), _key(KEY_Z), _key(KEY_SPACE), _joy_btn(JOY_BUTTON_A)],

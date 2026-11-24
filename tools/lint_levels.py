@@ -3,7 +3,7 @@ import os
 import sys
 
 ROOT = os.path.join(os.path.dirname(__file__), "..", "levels")
-LEGEND = set("#=x%abcABC><VUEPoO*[sSwqm. ")
+LEGEND = set("#=x%abcABC><VUEPoO*[sSwqmM^{}&123456. ")
 
 
 def check(path):

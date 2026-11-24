@@ -2,8 +2,8 @@ class_name InputSource
 extends RefCounted
 ## Unifies live input and scripted input (used by solution tests and footage capture).
 
-const ACTIONS := ["left", "right", "up", "down", "jump", "stretch", "drop", "recall", "restart"]
-const KEYMAP := {"l": "left", "r": "right", "u": "up", "d": "down", "j": "jump", "x": "stretch", "c": "drop", "v": "recall"}
+const ACTIONS := ["left", "right", "up", "down", "jump", "stretch", "drop", "recall", "split", "restart"]
+const KEYMAP := {"l": "left", "r": "right", "u": "up", "d": "down", "j": "jump", "x": "stretch", "c": "drop", "v": "recall", "s": "split"}
 
 var held_now := {}
 var held_prev := {}

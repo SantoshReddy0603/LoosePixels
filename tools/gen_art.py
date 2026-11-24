@@ -26,6 +26,8 @@ WORLD_STYLES = [
     dict(outline=0, fill=14, dots=2, top=5, top2=13, hi=13, accent=6),  # Lines
     dict(outline=0, fill=15, dots=1, top=9, top2=8, hi=8, accent=9),    # Blocks
     dict(outline=0, fill=2, dots=1, top=6, top2=5, hi=4, accent=7),     # Prism
+    dict(outline=0, fill=2, dots=12, top=11, top2=12, hi=3, accent=5),  # Deep
+    dict(outline=0, fill=1, dots=3, top=9, top2=4, hi=3, accent=6),     # Low Res
     dict(outline=0, fill=1, dots=14, top=13, top2=7, hi=14, accent=13), # Void
 ]
 
@@ -51,7 +53,17 @@ def draw_tile(img, ox, oy, mask, st, world):
             px(img, ox + 7, oy + y, st["dots"])
         px(img, ox + 2, oy + 2, st["hi"])
         px(img, ox + 5, oy + 5, st["hi"])
-    if world == 4:  # void: glitch streaks
+    if world == 4:  # deep: barnacles and a wet sheen
+        px(img, ox + rnd.randrange(1, 7), oy + rnd.randrange(3, 7), 11)
+        px(img, ox + 2, oy + 4, 12)
+    if world == 5:  # low res: coarse 2x2 checker
+        for y in range(2, T - 1, 2):
+            for x in range(2, T - 1, 2):
+                if (x + y) % 4 == 0:
+                    for yy in range(2):
+                        for xx in range(2):
+                            px(img, ox + x + xx - 1, oy + y + yy - 1, 3)
+    if world == 6:  # void: glitch streaks
         y = rnd.randrange(2, 7)
         for x in range(rnd.randrange(0, 3), rnd.randrange(4, 8)):
             px(img, ox + x, oy + y, 13 if rnd.random() < 0.7 else 7)
@@ -245,20 +257,21 @@ def bg_shards(rnd):
     sky = Image.new("RGBA", (SKY_W, 180), rgb(0))
     gradient(sky, [(0, 0), (0.5, 1), (1, 2)])
     stars(sky, rnd, 110, [3, 3, 4, 4, 5, 11])
-    # a big pixel moon with a soft dithered halo
-    disc(sky, 252, 40, 26, lambda x, y, d: 2 if d > 17 and dither(x, y, (26 - d) / 9 * 0.6) else None)
+    # a big pixel moon with a soft dithered halo, top right, clear of the title logo
+    mx, my = 288, 28
+    disc(sky, mx, my, 26, lambda x, y, d: 2 if d > 17 and dither(x, y, (26 - d) / 9 * 0.6) else None)
     def moon(x, y, d):
         if d > 16:
             return None
         c = 4
-        if math.hypot(x - 247, y - 35) > 15:
+        if math.hypot(x - mx + 5, y - my + 5) > 15:
             c = 3
-        if (x - 256) ** 2 + (y - 44) ** 2 < 10 or (x - 245) ** 2 + (y - 46) ** 2 < 5 or (x - 250) ** 2 + (y - 31) ** 2 < 4:
+        if (x - mx - 4) ** 2 + (y - my - 4) ** 2 < 10 or (x - mx + 7) ** 2 + (y - my - 6) ** 2 < 5 or (x - mx + 2) ** 2 + (y - my + 9) ** 2 < 4:
             c = 3
-        if d < 15 and math.hypot(x - 243, y - 31) < 6 and c == 4:
+        if d < 15 and math.hypot(x - mx + 9, y - my + 9) < 6 and c == 4:
             c = 5
         return c
-    disc(sky, 252, 40, 16, moon)
+    disc(sky, mx, my, 16, moon)
     # far crystal range
     for _ in range(15):
         crystal(sky, rnd.randrange(-10, 330), 180, rnd.randrange(12, 26), rnd.randrange(35, 80),
@@ -301,6 +314,12 @@ def bg_lines(rnd):
                 return None
         if dither(x, y, (t * 3) % 1.0) and t > 0.15:
             c = 14 if c == 13 else 1
+        # thin gaps over the whole disc and a checker of sky colour, so it never
+        # reads as a solid platform when a ledge sits in front of it
+        if (y - 74) % 4 == 3:
+            return None
+        if dither(x, y, 0.5):
+            c = 1
         return c
     disc(sky, 160, 104, 30, sun)
     for y in range(hz, 180):
@@ -435,9 +454,10 @@ def bg_lab(rnd):
             c = 2 if x in (x0, x1) or y == by else (1 if dither(x, y, 0.5) else 2)
             px(sky, x, y, c)
     line(sky, 0, 78, 106, 70, 5, keep=0.6)
-    fan = [7, 8, 9, 10, 11, 12, 13]
+    # faint and fanned upward, so it never reads as a real laser on the floor
+    fan = [8, 9, 10, 11, 12, 13]
     for i, c in enumerate(fan):
-        line(sky, 132, 72 + i, 320, 58 + i * 11, c, keep=0.45)
+        line(sky, 132, 72 + i, 320, 36 + i * 7, c, keep=0.22)
     mid = Image.new("RGBA", (MID_W, 180), CLEAR)
     for py in (28, 132):
         for x in range(MID_W):
@@ -504,7 +524,81 @@ def bg_void(rnd):
     return sky, mid, near
 
 
-BACKGROUNDS = [bg_shards, bg_lines, bg_blocks, bg_lab, bg_void]
+def bg_deep(rnd):
+    sky = Image.new("RGBA", (SKY_W, 180), rgb(1))
+    gradient(sky, [(0, 12), (0.18, 2), (0.6, 1), (1, 0)])
+    # light shafts from the surface
+    for k in range(5):
+        x0 = rnd.randrange(0, SKY_W)
+        w = rnd.randrange(10, 24)
+        for y in range(0, 150):
+            f = 0.35 * (1 - y / 150)
+            sx = x0 + int(y * 0.35)
+            for x in range(sx, sx + w):
+                if dither(x, y, f):
+                    px(sky, x, y, 12 if y < 60 else 3)
+    stars(sky, rnd, 40, [11, 5, 12], ymax=180)
+    mid = Image.new("RGBA", (MID_W, 180), CLEAR)
+    # kelp ribbons
+    for _ in range(11):
+        x = rnd.randrange(MID_W)
+        h = rnd.randrange(40, 110)
+        ph = rnd.random() * 6
+        for y in range(h):
+            xx = x + int(math.sin(y * 0.09 + ph) * 3)
+            px(mid, xx, 179 - y, 14 if y % 7 else 2)
+            if y % 9 == 4:
+                px(mid, xx + 1, 179 - y, 3)
+    for _ in range(20):
+        x, y = rnd.randrange(MID_W), rnd.randrange(170)
+        disc(mid, x, y, rnd.choice([1, 1, 2]), lambda a, b, d: 3 if d > 0.8 else None)
+    near = Image.new("RGBA", (NEAR_W, 180), CLEAR)
+    # rocky floor silhouette with coral
+    hgt = 18
+    for x in range(NEAR_W):
+        hgt = max(8, min(34, hgt + rnd.choice([-1, 0, 0, 1])))
+        for y in range(180 - hgt, 180):
+            px(near, x, y, 0 if y > 180 - hgt + 1 else 1)
+        if rnd.random() < 0.05:
+            for k in range(rnd.randrange(3, 8)):
+                px(near, x, 180 - hgt - k, 7 if k % 3 else 15)
+    return sky, mid, near
+
+
+def bg_lowres(rnd):
+    sky = Image.new("RGBA", (SKY_W, 180), rgb(0))
+    # everything here is drawn on a coarse 4x4 grid
+    for y in range(0, 180, 4):
+        for x in range(0, SKY_W, 4):
+            f = 0.55 * (y / 180) + 0.1 * math.sin(x * 0.03 + y * 0.02)
+            c = 2 if dither(x // 4, y // 4, f) else 1
+            for yy in range(4):
+                for xx in range(4):
+                    px(sky, x + xx, y + yy, c)
+    mid = Image.new("RGBA", (MID_W, 180), CLEAR)
+    # chunky stepped hills, blocks of 8
+    for k in range(3):
+        base = 120 + k * 18
+        h = rnd.randrange(10, 30)
+        for x in range(0, MID_W, 8):
+            h = max(4, min(56, h + rnd.choice([-8, 0, 8])))
+            for y in range(base - h, 180, 1):
+                for xx in range(8):
+                    c = [3, 14, 2][k]
+                    if y == base - h:
+                        c = [4, 3, 3][k]
+                    px(mid, x + xx, y, c)
+    near = Image.new("RGBA", (NEAR_W, 180), CLEAR)
+    for _ in range(26):
+        x, y = rnd.randrange(0, NEAR_W, 4), rnd.randrange(0, 180, 4)
+        c = rnd.choice([9, 4, 3, 6])
+        for yy in range(2):
+            for xx in range(2):
+                px(near, x + xx, y + yy, c)
+    return sky, mid, near
+
+
+BACKGROUNDS = [bg_shards, bg_lines, bg_blocks, bg_lab, bg_deep, bg_lowres, bg_void]
 
 
 def gen_backgrounds():
@@ -564,6 +658,26 @@ DECOR = [
         ["...2....", "...2....", "...2....", "..444...", ".49994..", "........", "........", "........"],
         ["2....2..", "2....2..", ".2..2...", ".2..7...", "..2.....", "........", "........", "........"],
         ["22222...", ".2.2....", ".2.2....", "........", "........", "........", "........", "........"],
+    ],
+    [  # The Deep
+        ["........", "........", "........", "...7....", "..7.7...", "...7..7.", "..7f.7..", ".7f7ff.."],
+        ["........", "........", "........", "........", "........", "...b....", "..b.b...", ".55b55.."],
+        ["........", "........", "...e....", "...e....", "....e...", "...e....", "...e.e..", "..e.e..."],
+        ["........", "........", "........", "........", "........", "........", "..3343..", ".333433."],
+        ["........", "........", "........", "........", "......5.", "........", "....5...", "...6...."],
+        ["...e....", "...e....", "....e...", "...e....", "...e....", "....e...", "........", "........"],
+        ["..bbb...", ".b...b..", ".b...b..", "..5.5...", "..5.5...", "........", "........", "........"],
+        ["33333...", ".333....", "..3.....", "........", "........", "........", "........", "........"],
+    ],
+    [  # Low Res
+        ["........", "........", "........", "........", "..9999..", "..9999..", "..44....", "..44...."],
+        ["........", "........", "........", "........", "........", "........", "33..33..", "33..33.."],
+        ["........", "........", "....66..", "....66..", "..33....", "..33....", "..3333..", "..3333.."],
+        ["........", "........", "........", "........", "........", "........", "44444444", "........"],
+        ["........", "........", "........", "........", "..bb....", "..bb....", "..33....", "..33...."],
+        ["3333....", "3333....", "..33....", "..33....", "........", "........", "........", "........"],
+        ["..44....", "..44....", "..44....", "..99....", "..99....", "........", "........", "........"],
+        ["33..33..", "33..33..", "........", "........", "........", "........", "........", "........"],
     ],
     [  # The Smooth
         ["........", "........", "........", "....d...", "........", "...ed...", "..e.....", ".eede..."],

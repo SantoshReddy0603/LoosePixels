@@ -442,6 +442,27 @@ def make_music():
     s.drums((0, 8), (), 2, 0.35, bars=s.part("c"))
     songs["world3"] = s
 
+    A = [0, 3, 5, 4]
+    s = Song(84, 55, "dorian", [("in", A), ("a", A * 2), ("b", [5, 6, 3, 4] * 2), ("a2", A * 2), ("c", [3, 0, 4, 5] * 2)], 9)   # the deep: slow, swaying
+    s.bass("long", 0.42)
+    s.arp(2, 0.1, 0.5, 12, (0, 2, 1, 3, 2, 1), bars=s.part("in", "a", "a2", "c"))
+    s.pad(0.07, 0.5, bars=s.part("in", "b", "c"))
+    s.melody(0.2, 0.5, 12, 0.45, rhythm=[0, 4, 6, 10, 12], bars=s.part("a", "a2"))
+    s.melody(0.18, 0.25, 24, 0.35, rhythm=[0, 6, 8, 14], bars=s.part("b"))
+    s.drums((0,), (8,), 4, 0.3, fill=False, bars=s.part("a", "b", "a2", "c"))
+    songs["world4"] = s
+
+    A = [0, 6, 4, 5]
+    s = Song(138, 59, "mixo", [("in", A), ("a", A * 2), ("a2", A * 2), ("b", [3, 3, 4, 4] * 2), ("a3", A * 2)], 10)   # low res: chunky, bouncy
+    s.bass("8ths", 0.5, bars=s.part("a", "a2", "b", "a3"))
+    s.arp(4, 0.13, 0.125, 12, (0, 3, 1, 2), bars=s.part("in", "a", "a2", "a3"))
+    s.arp(2, 0.1, 0.5, 24, (0, 1, 2, 3), bars=s.part("b"))
+    s.melody(0.22, 0.125, 12, 0.6, rhythm=[0, 2, 4, 8, 10, 12], bars=s.part("a", "a2", "a3"))
+    s.melody(0.2, 0.5, 12, 0.5, rhythm=[0, 4, 8, 12], bars=s.part("b"))
+    s.drums((0, 6, 8, 14), (4, 12), 2, 0.5, bars=s.part("a", "a2", "a3"))
+    s.drums((0, 8), (12,), 4, 0.4, bars=s.part("in", "b"))
+    songs["world5"] = s
+
     A = [0, 0, 5, 4, 0, 0, 3, 4]
     s = Song(150, 50, "harm", [("in", [0, 0, 0, 4]), ("a", A), ("a2", A), ("b", [5, 5, 3, 4] * 2), ("a3", A), ("c", [0, 6, 5, 4] * 2)], 7)
     s.bass("drive", 0.55)

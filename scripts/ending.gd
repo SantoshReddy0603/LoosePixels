@@ -18,7 +18,7 @@ const LINES := [
 	["GODOT 4", 5],
 	["", 0],
 	["EVERY SPRITE, TILE, GLYPH AND NOTE", 4],
-	["WAS PLACED ONE PIXEL AT A TIME", 5],
+	["WAS MADE IN CODE FOR THIS GAME", 5],
 	["", 0],
 	["THANKS FOR PLAYING", 11],
 ]
@@ -35,7 +35,7 @@ var total_time := 0.0
 
 func _ready() -> void:
 	rng.seed = 99
-	for i in 5:
+	for i in 7:
 		bgs.append(load("res://art/bg_%d.png" % i))
 	for k in 70:
 		rain.append({"p": Vector2(rng.randf_range(0, 320), rng.randf_range(-180, 180)), "v": rng.randf_range(10, 30), "c": [5, 6, 9, 10, 11, 12, 13][k % 7]})

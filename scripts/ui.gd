@@ -81,7 +81,7 @@ static var _bg_layers := {}
 
 ## Draws a world's three background layers, drifting slowly side to side.
 static func draw_bg(ci: CanvasItem, world: int, t: float) -> void:
-	var w := clampi(world, 0, 4)
+	var w := clampi(world, 0, 6)
 	if not _bg_layers.has(w):
 		_bg_layers[w] = [load("res://art/bg_%d_sky.png" % w), load("res://art/bg_%d_mid.png" % w), load("res://art/bg_%d_near.png" % w)]
 	var l: Array = _bg_layers[w]

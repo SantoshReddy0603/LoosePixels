@@ -52,6 +52,19 @@ var st_dest := Rect2i()
 var st_old_bc := Vector2.ZERO
 var exit_point := Vector2.ZERO
 
+# forms and surroundings
+const PAINT := [[7, 15, 8], [9, 8, 6], [13, 14, 5]]   # main, shade, sparkle per paint colour
+var ball := false
+var roll := 0.0
+var gliding := false
+var sheet := 0.0
+var paint := -1
+var in_water := false
+var in_lowres := false
+var spring := 0.0
+var water_jump := 0.0
+var asleep := false
+
 
 func setup(lvl: Level, start_cell: Vector2i, pixels: int, source: InputSource) -> void:
 	level = lvl
@@ -66,6 +79,12 @@ func setup(lvl: Level, start_cell: Vector2i, pixels: int, source: InputSource) -
 	rem = Vector2.ZERO
 	state = SPAWN
 	state_t = 0.0
+	ball = false
+	gliding = false
+	sheet = 0.0
+	paint = -1
+	asleep = false
+	water_jump = 0.0
 	ppos.resize(count)
 	pvel.resize(count)
 	var rng := RandomNumberGenerator.new()
@@ -86,8 +105,35 @@ static func jump_height_for(w: int) -> float:
 	return clampf(30.0 - (w - 8) * 2.2, 14.0, 44.0)
 
 
+static func ball_size(n: int) -> int:
+	return maxi(4, ceili(sqrt(float(max(n, 1)))) - 2)
+
+
+func jump_height() -> float:
+	if ball:
+		return jump_height_for(dims(count).x) * 0.8
+	return jump_height_for(bw)
+
+
 func jump_tiles() -> int:
-	return int(floor((jump_height_for(bw) - 0.5) / Level.T))
+	return int(floor((jump_height() - 0.5) / Level.T))
+
+
+func body_dims() -> Vector2i:
+	if ball:
+		var s := ball_size(count)
+		return Vector2i(s, s)
+	return dims(count)
+
+
+## Weight pressing on plates and cracks. Inside a low-res zone every pixel counts as 2x2.
+func weight() -> int:
+	return count * (4 if in_lowres else 1)
+
+
+## Falling speed while gliding: a bigger sheet catches more air.
+func glide_fall() -> float:
+	return clampf(2600.0 / max(count, 1), 14.0, 70.0)
 
 
 func reach_px() -> int:
@@ -138,7 +184,38 @@ func update(dt: float) -> void:
 	queue_redraw()
 
 
+func _sense() -> void:
+	var was_water := in_water
+	in_water = level.water_at(center())
+	in_lowres = level.lowres_at(center())
+	if in_water and not was_water:
+		level.splash(Vector2(center().x, level.water_top(center().x)), absf(vel.y))
+		if paint >= 0:
+			paint = -1
+			level.popup("WASHED", center() + Vector2(0, -bh - 4), 5)
+	water_jump = max(0.0, water_jump - get_physics_process_delta_time())
+
+
+## Vertical motion in water. Light bodies float with their middle on the surface,
+## heavy ones sink and move as if gravity were weaker.
+func _water_vertical(dt: float, controls: bool) -> bool:
+	var surf := level.water_top(center().x)
+	if count < level.float_px and water_jump <= 0.0:
+		var depth := center().y - (surf + 1.0)
+		vel.y = move_toward(vel.y, clampf(-depth * 6.0, -70.0, 70.0), 800.0 * dt)
+		return absf(depth) < 4.0
+	var g := GRAV * 0.5
+	if vel.y < 0.0 and not (controls and inp.held("jump")):
+		g *= 2.4
+	vel.y = min(vel.y + g * dt, 70.0)
+	return false
+
+
 func _physics_normal(dt: float, controls: bool) -> void:
+	_sense()
+	if ball:
+		_physics_ball(dt, controls)
+		return
 	var ix := 0
 	if controls:
 		ix = int(inp.held("right")) - int(inp.held("left"))
@@ -147,28 +224,51 @@ func _physics_normal(dt: float, controls: bool) -> void:
 	var target := ix * run_speed()
 	if pushing:
 		target = ix * 28.0
+	if in_water:
+		target *= 0.7
+	gliding = controls and level.has_form("glide") and not on_ground and not in_water and vel.y > 0.0 and inp.held("jump")
+	spring = maxf(0.0, spring - dt)
+	var wind := level.wind_at(rect())
+	if wind.x != 0.0:
+		target += wind.x * clampf(7000.0 / count, 0.0, 150.0) * (1.6 if gliding else 1.0)
 	var accel := 900.0 if on_ground else 640.0
 	if ix == 0:
 		accel = 1300.0 if on_ground else 420.0
+	if gliding:
+		target += ix * run_speed() * 0.2
 	vel.x = move_toward(vel.x, target, accel * dt)
 
-	var g := GRAV
-	if vel.y < 0.0:
-		if not (controls and inp.held("jump")):
-			g *= 2.8
+	var floating := false
+	if in_water:
+		floating = _water_vertical(dt, controls)
 	else:
-		g *= 1.25
-	vel.y = min(vel.y + g * dt, MAX_FALL)
+		var g := GRAV
+		if wind.y < 0.0:
+			g = GRAV * 0.8
+		elif vel.y < 0.0:
+			if not (controls and inp.held("jump")) and spring <= 0.0:
+				g *= 2.8
+		else:
+			g *= 1.25
+		vel.y = min(vel.y + g * dt, MAX_FALL)
+		if gliding:
+			vel.y = min(vel.y, glide_fall())
+	if wind.y != 0.0:
+		var lift := clampf(60000.0 / count, 0.0, 1700.0) * (2.6 if gliding else 1.0)
+		vel.y = maxf(vel.y + wind.y * lift * dt, -150.0)
+	sheet = move_toward(sheet, 1.0 if gliding else 0.0, dt * 8.0)
 
 	if controls and inp.pressed("jump"):
 		jump_buf = 0.13
-	coyote = 0.1 if on_ground else coyote - dt
+	coyote = 0.1 if (on_ground or floating) else coyote - dt
 	if jump_buf > 0.0 and coyote > 0.0:
 		if inp.held("down") and _on_oneway_only():
 			by += 1
 			on_ground = false
 		else:
-			vel.y = -sqrt(2.0 * GRAV * jump_height_for(bw))
+			vel.y = -sqrt(2.0 * GRAV * jump_height())
+			if floating:
+				water_jump = 0.3
 			sq = Vector2(0.75, 1.3)
 			Sfx.play("jump", 1.0 + (8 - bw) * 0.03)
 			level.dust(Vector2(bx + bw * 0.5, by + bh), 4)
@@ -177,6 +277,12 @@ func _physics_normal(dt: float, controls: bool) -> void:
 	jump_buf -= dt
 
 	if controls:
+		if inp.pressed("split") and level.has_form("split"):
+			level.split_pressed()
+			return
+		if inp.pressed("stretch") and inp.held("down") and level.has_form("ball"):
+			_set_ball(true)
+			return
 		if inp.pressed("stretch") and on_ground:
 			if inp.held("up"):
 				_plan_tower()
@@ -205,6 +311,67 @@ func _physics_normal(dt: float, controls: bool) -> void:
 		die()
 
 
+func _physics_ball(dt: float, controls: bool) -> void:
+	var ix := 0
+	if controls:
+		ix = int(inp.held("right")) - int(inp.held("left"))
+	if ix != 0:
+		facing = ix
+	var top := 90.0 if in_water else 150.0
+	if ix != 0:
+		vel.x = move_toward(vel.x, ix * top, (300.0 if on_ground else 160.0) * dt)
+	elif on_ground:
+		vel.x = move_toward(vel.x, 0.0, 90.0 * dt)
+	var wind := level.wind_at(rect())
+	vel.x += wind.x * clampf(7000.0 / count, 0.0, 150.0) * 2.0 * dt
+	var floating := false
+	if in_water:
+		floating = _water_vertical(dt, controls)
+	else:
+		vel.y = min(vel.y + GRAV * 1.25 * dt, MAX_FALL)
+	if wind.y != 0.0:
+		vel.y = maxf(vel.y + wind.y * clampf(60000.0 / count, 0.0, 1700.0) * dt, -150.0)
+	if controls and inp.pressed("jump") and (on_ground or floating):
+		vel.y = -sqrt(2.0 * GRAV * jump_height())
+		if floating:
+			water_jump = 0.3
+		Sfx.play("jump", 1.3)
+	if controls and inp.pressed("stretch"):
+		_set_ball(false)
+		return
+	if controls and (inp.pressed("drop") or inp.pressed("split")):
+		Sfx.play("deny")
+	if controls and inp.pressed("recall"):
+		level.recall_blocks()
+	var fall := vel.y
+	_move_x(vel.x * dt)
+	_move_y(vel.y * dt)
+	was_ground = on_ground
+	on_ground = level.rect_solid(Rect2i(bx, by + 1, bw, bh), by + bh)
+	if on_ground and not was_ground and fall > 120.0:
+		vel.y = -fall * 0.4
+		on_ground = false
+		Sfx.play("land", 1.4)
+		level.dust(Vector2(bx + bw * 0.5, by + bh), 3)
+	roll += vel.x * dt / maxf(1.0, bw * 0.5)
+	sheet = move_toward(sheet, 0.0, dt * 8.0)
+	gliding = false
+	if by > Level.H * Level.T + 4:
+		die()
+
+
+func _set_ball(on: bool) -> void:
+	ball = on
+	if _apply_size():
+		Sfx.play("flow", 1.4 if on else 0.9)
+		sq = Vector2(1.3, 0.7) if on else Vector2(0.8, 1.25)
+		level.dust(Vector2(bx + bw * 0.5, by + bh), 3)
+		return
+	ball = not on
+	Sfx.play("deny")
+	level.popup("NO ROOM", center() + Vector2(0, -bh - 4), 7)
+
+
 func _on_oneway_only() -> bool:
 	var below := Rect2i(bx, by + 1, bw, bh)
 	if not level.rect_solid(below, by + bh):
@@ -222,6 +389,15 @@ func _move_x(amount: float) -> void:
 	while mv != 0:
 		var nr := Rect2i(bx + step, by, bw, bh)
 		if level.rect_solid(nr):
+			if ball:
+				if absf(vel.x) >= 100.0 and level.smash(nr):
+					vel.x *= 0.8
+					continue
+				vel.x = -vel.x * 0.5 if absf(vel.x) > 40.0 else 0.0
+				rem.x = 0.0
+				if absf(vel.x) > 20.0:
+					Sfx.play("bounce", 1.4)
+				return
 			if on_ground and level.try_push_block(nr, step):
 				pushing = true
 			else:
@@ -254,10 +430,10 @@ func _move_y(amount: float) -> void:
 
 
 ## Resize the collision box to match the pixel count, keeping feet planted.
-func _apply_size() -> void:
-	var d := dims(count)
+func _apply_size() -> bool:
+	var d := body_dims()
 	if d.x == bw and d.y == bh:
-		return
+		return true
 	var nx := bx + bw / 2 - d.x / 2
 	var ny := by + bh - d.y
 	for off in [0, -1, 1, -2, 2, -3, 3, -4, 4, -6, 6, -8, 8]:
@@ -267,7 +443,8 @@ func _apply_size() -> void:
 			by = r.position.y
 			bw = d.x
 			bh = d.y
-			return
+			return true
+	return false
 
 
 # ---------------------------------------------------------------- pixels in / out
@@ -526,7 +703,19 @@ func _target(i: int, d: Vector2i) -> Vector2:
 			var a := state_t * 9.0 + i * 0.7
 			var r := maxf(0.0, 10.0 - state_t * 14.0)
 			return exit_point + Vector2(cos(a), sin(a)) * r
+	if ball:
+		var rad := bw * 0.5 + 0.5
+		var a := i * 2.39996 + roll
+		var r := rad * sqrt((i + 0.5) / float(max(count, 1)))
+		return center() + Vector2(cos(a), sin(a)) * r - Vector2(0.5, 0.5)
 	var slot := _blob_slot(i, count, d.x, d.y, bx, by)
+	if sheet > 0.0:
+		var sw := clampi(count / 2, 8, 44)
+		var row := i / sw
+		var col := i % sw
+		var flap := sin(col * 0.5 + state_t * 14.0) * 1.2 * (1.0 if col < sw / 2 else -1.0)
+		var sp := Vector2(bx + bw * 0.5 - sw * 0.5 + col, by + row + absf(col - sw * 0.5) * 0.12 + flap)
+		slot = slot.lerp(sp, sheet)
 	var foot := Vector2(bx + bw * 0.5, by + bh)
 	return foot + (slot + Vector2(0.5, 0.5) - foot) * sq - Vector2(0.5, 0.5)
 
@@ -571,6 +760,10 @@ func _pixel_color(i: int, d: Vector2i) -> Color:
 	if row == full and rest > 0:
 		col += (w - rest) / 2
 	var top_row := h - 1 - row
+	var closed := blink > 0.0 or asleep
+	if ball:
+		top_row = (i * 13) % maxi(h, 1)
+		col = (i * 7) % maxi(w, 1)
 	if Game.skin.size() == 64:
 		if invuln > 0.0 and int(invuln * 20.0) % 2 == 0:
 			return Game.c(6)
@@ -578,11 +771,13 @@ func _pixel_color(i: int, d: Vector2i) -> Color:
 		if facing < 0:
 			sx = 7 - sx
 		var sy := clampi((2 * top_row + 1) * 8 / (2 * h), 0, 7) if h > 1 else 3
-		if blink > 0.0 and Game.skin[sy * 8 + sx] == 0:
+		if closed and Game.skin[sy * 8 + sx] == 0:
 			return Game.c(Game.skin[maxi(sy - 1, 0) * 8 + sx])
+		if paint >= 0 and Game.skin[sy * 8 + sx] != 0 and (sx + sy) % 2 == 0:
+			return Game.c(PAINT[paint][0])
 		return Game.c(Game.skin[sy * 8 + sx])
 	var eye_row := 1 if h <= 5 else 2
-	if h >= 3 and (top_row == eye_row or (h >= 7 and top_row == eye_row + 1)) and blink <= 0.0:
+	if h >= 3 and not ball and (top_row == eye_row or (h >= 7 and top_row == eye_row + 1)) and not closed:
 		var e1 := w - 3 if facing > 0 else 2
 		var e2 := w - 5 if facing > 0 else 4
 		if w < 6:
@@ -593,11 +788,17 @@ func _pixel_color(i: int, d: Vector2i) -> Color:
 		return Game.c(6)
 	if top_row == 0 or (col == 0 and top_row < h / 2):
 		return Game.c(5)
+	if paint >= 0:
+		if col == w - 1 or top_row == h - 1:
+			return Game.c(PAINT[paint][1])
+		if (i * 7919) % 17 == 3:
+			return Game.c(PAINT[paint][2])
+		return Game.c(PAINT[paint][0])
 	if col == w - 1 or top_row == h - 1:
-		return Game.c(12)
+		return Game.c(12 if not asleep else 3)
 	if (i * 7919) % 17 == 3:
 		return Game.c(10)
-	return Game.c(11)
+	return Game.c(11 if not asleep else 12)
 
 
 func _draw() -> void:

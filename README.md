@@ -4,6 +4,17 @@
 
 A puzzle-platformer where your body is made of pixels: your health, your size, your weight and your toolkit all come from the same pixels.
 
+![Gameplay: the body assembles, stretches into a bridge, drops a block and calls it home, then fights The Smoother](docs/gameplay.gif)
+
+| | |
+|---|---|
+| ![More pixels make you heavier](docs/weight.png) | ![Stretch into a bridge](docs/stretch.png) |
+| ![A dropped block holds a plate down](docs/blocks.png) | ![Lasers in the Prism Lab](docs/lasers.png) |
+| ![Under 64 pixels you float in The Deep](docs/water.png) | ![Side fans carry a glider over spikes](docs/wind.png) |
+| ![In a low-res zone every pixel weighs four times](docs/lowres.png) | ![Curl into a ball and roll through a paint pad](docs/paint_ball.png) |
+| ![Split in two: one half holds the plate, the other goes](docs/split.png) | ![Colour gates only let matching paint through](docs/gates.png) |
+| ![Draw yourself on an 8x8 grid](docs/draw_yourself.png) | ![The Smoother](docs/boss.png) |
+
 ## Concept
 
 The Smoother has blurred the world, and you woke up in pieces. You are a small square sprite, and every pixel of you is a real, separate pixel on screen. That pixel count runs everything:
@@ -25,11 +36,13 @@ Around you the world stays soft and smudged. The more pixels you carry, the larg
 | 2 | The Long Lines | Stretching across gaps and up shafts |
 | 3 | Brickworks | Dropping, pushing and recalling blocks, pressure plates |
 | 4 | Prism Lab | Laser beams, switches, munchers and wisps |
-| 5 | The Smooth | Boss fight against The Smoother |
+| 5 | The Deep | Water (light bodies float, heavy ones sink), wind fans, gliding, pixel-stealing moths |
+| 6 | Low Res | Low-res zones where every pixel weighs four times, rolling into a ball, splitting in two, paint gates |
+| 7 | The Blur | Boss fight against The Smoother |
 
-21 rooms in total, plus a hidden gem in some rooms. Every room shows a hint in the pause menu after three failed tries, and after six tries you can skip the room so that nobody gets stuck.
+33 rooms in total, plus a hidden gem in some rooms. The last room of each world before the boss is a longer test that mixes everything that world has taught so far. Every room shows a hint in the pause menu after three failed tries, and after six tries you can skip the room so that nobody gets stuck.
 
-Each world has its own palette, music, layered parallax background, drifting ambient pixels and surface details (crystals, cables, bricks, lab parts).
+Each world has its own palette, music, layered parallax background, drifting ambient pixels and surface details (crystals, cables, bricks, lab parts, barnacles, chunky low-res blocks).
 
 ## Controls
 
@@ -40,6 +53,9 @@ Each world has its own palette, music, layered parallax background, drifting amb
 | Stretch sideways (hold Up for upward) | X / J | B |
 | Drop a block (64 pixels) | C / L | X |
 | Recall your pixels | V / I | Y |
+| Glide (The Deep) | Hold Jump while falling | Hold A |
+| Curl into a ball (Low Res) | Down + Stretch, Stretch again to stand | Down + B |
+| Split in two / swap / merge (Low Res) | Q / Shift / U | RB |
 | Restart room | R | Back |
 | Pause | Esc / P | Start |
 | Fullscreen | F11 / F | |

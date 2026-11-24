@@ -144,6 +144,10 @@ func _on_cleared(gem: bool, time: float, i: int) -> void:
 
 
 func _process(_dt: float) -> void:
+	if args.has("track") and current is Level:
+		var lv := current as Level
+		var c: Vector2 = lv.player.center() + lv.position
+		print("T %d %d %d" % [Engine.get_frames_drawn(), int(c.x), int(c.y)])
 	if current is Level and pause_menu == null and not wipe.busy() and not Game.replay_mode:
 		if Input.is_action_just_pressed("pause"):
 			_open_pause()
@@ -219,7 +223,7 @@ func _run_tests() -> void:
 			frames += 1
 			if trace and frames % 10 == 0:
 				var p := lvl.player
-				print("  f%d tok%d pos(%d,%d) n=%d st=%d g=%s%s" % [frames, lvl.inp.bot_index, p.bx, p.by, p.count, p.state, p.on_ground, (" boss=%s hp=%d" % [lvl.boss.state, lvl.boss.hp]) if lvl.boss else ""])
+				print("  f%d tok%d pos(%d,%d) n=%d st=%d g=%s%s" % [frames, lvl.inp.bot_index, p.bx, p.by, p.count, p.state, p.on_ground, (" boss=%s hp=%d" % [lvl.boss.state, lvl.boss.hp]) if lvl.boss else ("" if lvl.enemies.is_empty() else " e=(%d,%d)" % [lvl.enemies[0].x, lvl.enemies[0].y]) + ("" if lvl.twin == null else " t=(%d,%d)" % [lvl.twin.bx, lvl.twin.by])])
 			if lvl.inp.bot_done and frames > 0 and lvl.state == "play" and lvl.player.is_idle_grounded():
 				var idle := 0
 				while idle < 90 and not done[0] and lvl.state != "done":

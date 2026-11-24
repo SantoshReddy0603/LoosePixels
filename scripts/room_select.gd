@@ -7,8 +7,9 @@ signal back_out
 
 const CELL := 22
 const GX := 132
-const GY := 34
-const ROW_H := 24
+const GY := 27
+const ROW_H := 18
+const CELL_H := 15
 
 var sel := 0
 var t := 0.0
@@ -65,8 +66,9 @@ func _process(dt: float) -> void:
 func _draw() -> void:
 	Ui.draw_bg(self, _world_of(sel), t)
 	draw_rect(Rect2(0, 0, 320, 180), Color(Game.c(0), 0.6))
-	PixelFont.draw_centered(self, "ROOMS", 160, 8, Game.c(6), 2, Game.c(0))
+	PixelFont.draw_centered(self, "ROOMS", 160, 6, Game.c(6), 2, Game.c(0))
 	var gems := "%d/%d" % [Game.gem_count(), Game.total_gems()]
+	Ui.box(self, Rect2(272, 5, 44, 14), Game.c(0), Game.c(2))
 	_draw_gem(Vector2(278, 10), true)
 	PixelFont.draw_text(self, gems, Vector2(286, 9), Game.c(9), 1, Game.c(0))
 	for w in Game.world_starts.size():
@@ -74,7 +76,7 @@ func _draw() -> void:
 		var on_row := _world_of(sel) == w
 		var first: int = Game.world_starts[w]
 		var name_col := Game.c(9) if on_row else (Game.c(5) if _unlocked(first) else Game.c(3))
-		PixelFont.draw_text(self, "%d %s" % [w + 1, Game.WORLD_NAMES[w]], Vector2(14, y + 6), name_col, 1, Game.c(0))
+		PixelFont.draw_text(self, "%d %s" % [w + 1, Game.WORLD_NAMES[w]], Vector2(14, y + 4), name_col, 1, Game.c(0))
 		for k in Game.level_count_in_world(w):
 			var i := first + k
 			_draw_cell(i, Vector2(GX + k * (CELL + 4), y))
@@ -89,16 +91,16 @@ func _draw_cell(i: int, pos: Vector2) -> void:
 	if done:
 		fill = Game.c(3)
 	var edge := Game.c(9) if on else (Game.c(4) if open else Game.c(2))
-	var r := Rect2(pos, Vector2(CELL, CELL - 4))
+	var r := Rect2(pos, Vector2(CELL, CELL_H))
 	if on:
 		var bob := 1.0 if int(t * 4.0) % 2 == 0 else 0.0
 		r.position.y -= bob
 	Ui.box(self, r, fill, edge)
 	if open:
 		var label := str(_n_of(i) + 1)
-		if Game.levels[i].file.contains("w5_"):
+		if Game.levels[i].file.contains("w7_"):
 			label = "!"
-		PixelFont.draw_centered(self, label, r.get_center().x + 1, r.position.y + 5, Game.c(6) if done else Game.c(5), 1, Game.c(0))
+		PixelFont.draw_centered(self, label, r.get_center().x + 1, r.position.y + 4, Game.c(6) if done else Game.c(5), 1, Game.c(0))
 		if Game.progress.gems.has(str(i)):
 			_draw_gem(r.position + Vector2(CELL - 5, 2), true)
 	else:
