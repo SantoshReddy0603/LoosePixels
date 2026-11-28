@@ -25,6 +25,8 @@ var on_ground := false
 var was_ground := false
 var coyote := 0.0
 var jump_buf := 0.0
+var tower_grace := 0.0
+var tower_by := 0
 var invuln := 0.0
 var state := SPAWN
 var state_t := 0.0
@@ -266,6 +268,9 @@ func _physics_normal(dt: float, controls: bool) -> void:
 			by += 1
 			on_ground = false
 		else:
+			if on_ground and not inp.bot_active and inp.held("up"):
+				tower_grace = 0.15
+				tower_by = by
 			vel.y = -sqrt(2.0 * GRAV * jump_height())
 			if floating:
 				water_jump = 0.3
@@ -275,6 +280,7 @@ func _physics_normal(dt: float, controls: bool) -> void:
 		jump_buf = 0.0
 		coyote = 0.0
 	jump_buf -= dt
+	tower_grace -= dt
 
 	if controls:
 		if inp.pressed("split") and level.has_form("split"):
@@ -282,6 +288,13 @@ func _physics_normal(dt: float, controls: bool) -> void:
 			return
 		if inp.pressed("stretch") and inp.held("down") and level.has_form("ball"):
 			_set_ball(true)
+			return
+		if inp.pressed("stretch") and tower_grace > 0.0 and inp.held("up") and _fits(Rect2i(bx, tower_by, bw, bh)):
+			by = tower_by
+			vel.y = 0.0
+			on_ground = true
+			tower_grace = 0.0
+			_plan_tower()
 			return
 		if inp.pressed("stretch") and on_ground:
 			if inp.held("up"):

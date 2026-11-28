@@ -30,6 +30,9 @@ func poll() -> void:
 	else:
 		for a in ACTIONS:
 			held_now[a] = Input.is_action_pressed(a)
+		# Up / W also jumps; the player cancels it if stretch follows (tower).
+		if held_now["up"]:
+			held_now["jump"] = true
 
 
 func held(a: String) -> bool:

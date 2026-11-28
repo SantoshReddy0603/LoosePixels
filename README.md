@@ -49,8 +49,8 @@ Each world has its own palette, music, layered parallax background, drifting amb
 | Action | Keyboard | Gamepad |
 |---|---|---|
 | Move | Arrow keys / WASD | D-pad / left stick |
-| Jump | Z / Space / K | A |
-| Stretch sideways (hold Up for upward) | X / J | B |
+| Jump | Up / W / Z / Space / K | A |
+| Stretch sideways (Up + X stretches upward) | X / J | B |
 | Drop a block (64 pixels) | C / L | X |
 | Recall your pixels | V / I | Y |
 | Glide (The Deep) | Hold Jump while falling | Hold A |
@@ -68,8 +68,10 @@ Godot 4.7.2 (GDScript, Compatibility renderer). The game runs at a native 320×1
 
 ## Play
 
-- **Windows:** run `LoosePixels.exe` (one file, nothing to install).
-- **Web:** open the hosted page, or serve `build/web/` with any static file server and open `index.html`.
+Download the latest build from [Releases](https://github.com/SantoshReddy0603/LoosePixels/releases):
+
+- **Windows:** unzip `LoosePixels-Windows.zip` and run `LoosePixels.exe` (one file, nothing to install).
+- **Web:** unzip `LoosePixels-Web.zip` and serve the folder with any static file server, then open `index.html`.
 
 ## Build from source
 
@@ -119,10 +121,14 @@ godot --path . --write-movie tour.avi --fixed-fps 60 -- --screen=showcase
 
 Everything in this game was made from scratch for this project:
 
-- Design, programming, level design: the Loose Pixels team
+- Design, programming, level design: team Sreyalp Boon ([SantoshReddy0603](https://github.com/SantoshReddy0603))
 - Pixel art, tiles, backgrounds and the bitmap font: drawn in code in `tools/gen_art.py` and `scripts/pixel_font.gd`
 - Sound effects and music: synthesised from square, triangle and noise waves in `tools/gen_audio.py`
 
 No third-party art, fonts, sounds or music are used.
 
 Engine: [Godot Engine](https://godotengine.org), MIT license, © Juan Linietsky, Ariel Manzur and contributors.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
